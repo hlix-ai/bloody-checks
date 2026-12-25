@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>bloody-checks — Blazing-fast incremental verifier in Blood | hlix.ai</title>
+  <meta name="description" content="Standalone, project-agnostic, content-hashed incremental verification runner and native policy scanner written in Blood. Single ~817 KB binary with zero runtime overhead." />
+  <meta property="og:title" content="bloody-checks — Blazing-fast incremental verifier in Blood | hlix.ai" />
+  <meta property="og:description" content="Standalone, project-agnostic, content-hashed incremental verification runner and native policy scanner written in Blood. Single ~817 KB binary with zero runtime overhead." />
+  <meta property="og:url" content="https://checks.hlix.ai" />
+  <meta property="og:image" content="https://checks.hlix.ai/assets/hlix-og.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/svg+xml" href="./assets/checks-favicon.svg" />
+  <link rel="apple-touch-icon" href="./assets/hlix-apple-touch-icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="hero-glow" aria-hidden="true"></div>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand-group">
+        <a class="brand-tool-logo" href="#" title="bloody-checks">
+          <img src="./assets/checks-logo.svg" alt="bloody-checks" />
+        </a>
+        <a class="brand-by-hlix" href="https://hlix.ai" target="_blank" rel="noopener" title="Built by hlix.ai">
+          <span>by</span>
+          <img src="./assets/hlix-logo-wordmark-dark-bg.png" alt="hlix.ai" />
+        </a>
+      </div>
+      <nav class="nav-links" aria-label="hlix.ai open-source stack">
+        <a href="https://plasma.hlix.ai" class="">plasma</a>
+        <a href="https://agents.hlix.ai" class="">agents</a>
+        <a href="https://checks.hlix.ai" class="active">checks</a>
+        <a href="#docs">Docs</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn-ghost" href="https://github.com/hlix-ai/bloody-checks" target="_blank" rel="noopener"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/></svg> GitHub</a>
+        <a class="btn-primary" href="https://hlix.ai" target="_blank" rel="noopener">hlix.ai ↗</a>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section class="hero">
+      <div class="container">
+        <div class="hero-mark"><img src="./assets/checks-favicon.svg" alt="bloody-checks mark" /></div>
+        <div class="hero-badge"><span class="dot"></span> Blood 0.0.23+ · ~817 KB Native Binary · Any Language · MIT</div>
+        <h1>Crush 25-minute CI walls with <span class="grad-text">content-hashed</span> checks.</h1>
+        <p class="hero-sub">
+          A standalone, project-agnostic incremental verifier written in Blood. Pure-Blood SHA-256 verdict caching, parallel DAG waves, git-diff scoping, and native static policy rules — zero Node, Python, or JVM needed.
+        </p>
+
+        <div class="install-wrap" data-install-tabs>
+          <div class="install-tabs">
+            <div class="install-tab-list">
+              <button class="install-tab active" data-cmd="git clone https://github.com/hlix-ai/bloody-checks.git && cd bloody-checks && blood build bloody_checks.cli.main --release -o ./bin/bloody-checks">build release</button>
+              <button class="install-tab" data-cmd="./bin/bloody-checks init && ./bin/bloody-checks run --changed --base origin/main">quick run</button>
+            </div>
+            <span class="install-meta">~817 KB single binary</span>
+          </div>
+          <div class="install-cmd-row">
+            <div class="install-cmd"><span class="prompt">$</span><span data-install-cmd>git clone https://github.com/hlix-ai/bloody-checks.git &amp;&amp; cd bloody-checks &amp;&amp; blood build bloody_checks.cli.main --release -o ./bin/bloody-checks</span></div>
+            <button class="copy-btn" data-copy-install data-copy-text="git clone https://github.com/hlix-ai/bloody-checks.git && cd bloody-checks && blood build bloody_checks.cli.main --release -o ./bin/bloody-checks">Copy</button>
+          </div>
+        </div>
+
+        <div class="stat-strip">
+          <div class="stat-card">
+            <div class="stat-value grad-text">~817 KB</div>
+            <div class="stat-label">Standalone native binary</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value grad-text">SHA-256</div>
+            <div class="stat-label">Pure-Blood parallel verdict cache</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value grad-text">DAG Waves</div>
+            <div class="stat-label">Multi-threaded topological runner</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value grad-text">0 Runtimes</div>
+            <div class="stat-label">Drop-in for TS, Rust, Go, Py, Blood</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="section-kicker">Built for Monorepos, CI &amp; AI Agents</div>
+            <h2 class="section-title">Skip unchanged suites. Verify everything else in parallel.</h2>
+            <p class="section-desc">
+              Stop burning 25 minutes re-running untouched packages on every pre-push and pull request. Cache verdicts by exact content hash and share them seamlessly across local runs and GitHub Actions.
+            </p>
+          </div>
+        </div>
+
+        <div class="feature-grid">
+          <div class="feature-card">
+            <h3>Portable SHA-256 Verdict Cache</h3>
+            <p>Hashes each target's command, matched relative file paths &amp; contents, and upstream dependency hashes. Drop <code>.bloody-checks-cache/</code> straight into <code>actions/cache</code>.</p>
+          </div>
+          <div class="feature-card">
+            <h3>Parallel Kahn DAG Scheduler</h3>
+            <p>Schedules independent checks and native policy rules concurrently across OS threads (<code>std.tasks.PoolTasks</code>) in topological order with cycle detection.</p>
+          </div>
+          <div class="feature-card">
+            <h3>Diff-Aware PR Scoping</h3>
+            <p><code>--changed --base origin/main</code> intersects your git diff with each target's <code>inputs</code> globs and runs only affected targets plus downstream dependents.</p>
+          </div>
+          <div class="feature-card">
+            <h3>Native Blood Policy Scanners</h3>
+            <p>Built-in parallel <code>config_boundary</code>, <code>forbid_pattern</code>, and <code>require_pattern</code> rules scan thousands of files in native code without spawning Node or Python.</p>
+          </div>
+          <div class="feature-card">
+            <h3>Structured JSON Receipts</h3>
+            <p>Writes <code>.bloody-checks-cache/last-receipt.json</code> (or stdout via <code>--json</code>) with pass/fail, wall-clock ms, per-target ms, cache hits, SHA-256 hashes, and <code>file:line</code> violations.</p>
+          </div>
+          <div class="feature-card">
+            <h3>Pure Core Library</h3>
+            <p><code>packages/core</code> (<code>bloody_checks</code>) runs with <code>caps: []</code> — TOML parser, glob walker, SHA-256, DAG scheduler, and rule engine with zero hidden side effects.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="benchmarks">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="section-kicker">Live Hlix Monorepo Proof of Concept</div>
+            <h2 class="section-title">Verified Apple M5 Max Benchmarks</h2>
+            <p class="section-desc">
+              <code>bloody-checks</code> is being benchmarked live on the Hlix production monorepo (baseline vs. cold cache vs. warm cached vs. 1-file PR diff vs. native policy scan).
+            </p>
+          </div>
+        </div>
+
+        <div class="bench-card full">
+          <div class="bench-top">
+            <div>
+              <div class="bench-name">Hlix Monorepo Benchmark Suite (Apple M5 Max)</div>
+              <div class="bench-sub">Cold run · Warm cached run · 1-file PR diff (--changed) · Native policy scan</div>
+            </div>
+            <span class="bench-mult">Live receipts updating</span>
+          </div>
+          <p style="margin:0;color:var(--muted);font-size:14px;">
+            We never publish synthetic or estimated benchmark numbers. Live wall-clock timings and signed JSON receipts from the Hlix monorepo proof-of-concept run are currently finishing on Apple M5 Max and will appear here directly from <code>.bloody-checks-cache/last-receipt.json</code>.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="code">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="section-kicker">Drop-In Configuration</div>
+            <h2 class="section-title">One TOML file. Local &amp; GitHub Actions parity.</h2>
+          </div>
+        </div>
+
+        <div class="code-shell" data-code-shell>
+          <div class="code-header">
+            <div class="code-tabs">
+              <button class="code-tab active" data-tab="toml">bloody-checks.toml</button>
+              <button class="code-tab" data-tab="cli">CLI Commands</button>
+              <button class="code-tab" data-tab="ci">GitHub Actions CI</button>
+            </div>
+            <button class="copy-btn" data-copy-code data-copy-text="">Copy</button>
+          </div>
+
+          <div class="code-pane active" data-pane="toml">
+<pre># bloody-checks.toml — project-agnostic incremental verifier config
+cache_dir = ".bloody-checks-cache"
+ignore = [".git", "node_modules", ".bloody-checks-cache", "dist", "build", ".next", "target"]
+
+# Native Blood static/policy rule (runs directly in native code, zero Node/Python startup)
+[[rule]]
+name = "env-config-boundary"
+kind = "config_boundary"
+inputs = ["apps/backend/src/**/*.ts"]
+patterns = ["process.env."]
+allow_paths = ["apps/backend/src/config/settings.ts"]
+exclude = ["**/*.test.ts"]
+message = "Read environment variables through src/config/settings.ts"
+
+[[rule]]
+name = "no-debug-markers"
+kind = "forbid_pattern"
+inputs = ["apps/**/*.ts", "packages/**/*.ts"]
+patterns = ["DO_NOT_COMMIT", "debugger;"]
+message = "Remove debug markers before pushing"
+
+# Parallel, content-hashed shell checks in a DAG
+[[check]]
+name = "typecheck:shared"
+cmd = "bun run typecheck"
+cwd = "packages/shared"
+inputs = ["packages/shared/**/*", "tsconfig.json", "bun.lock"]
+
+[[check]]
+name = "typecheck:backend"
+cmd = "bun run typecheck"
+cwd = "apps/backend"
+inputs = ["apps/backend/**/*", "packages/shared/**/*", "tsconfig.json", "bun.lock"]
+depends_on = ["typecheck:shared", "env-config-boundary"]</pre>
+          </div>
+
+          <div class="code-pane" data-pane="cli">
+<pre># Generate a starter bloody-checks.toml in any repo
+bloody-checks init
+
+# Inspect DAG waves and cache status without running anything
+bloody-checks explain
+
+# Run all checks &amp; rules (populates .bloody-checks-cache/)
+bloody-checks run
+
+# Run only checks affected by your current git diff
+bloody-checks run --changed --base origin/main
+
+# Emit a structured JSON receipt for CI or AI agents
+bloody-checks run --json
+
+# Run a single target + its transitive dependencies
+bloody-checks run --only typecheck:backend
+
+# Clear the cache
+bloody-checks clean</pre>
+          </div>
+
+          <div class="code-pane" data-pane="ci">
+<pre># .github/workflows/bloody-checks.yml
+name: bloody-checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Restore bloody-checks verdict cache
+        uses: actions/cache@v4
+        with:
+          path: .bloody-checks-cache
+          key: bloody-checks-${{ runner.os }}-${{ hashFiles('bloody-checks.toml', 'bun.lock') }}-${{ github.sha }}
+          restore-keys: |
+            bloody-checks-${{ runner.os }}-${{ hashFiles('bloody-checks.toml', 'bun.lock') }}-
+            bloody-checks-${{ runner.os }}-
+
+      - name: Run incremental verification
+        run: bloody-checks run --json &gt; verdict.json</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="docs">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="section-kicker">Documentation</div>
+            <h2 class="section-title">Workspace Layout &amp; Architecture</h2>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Package</th>
+                <th>Path</th>
+                <th>Capabilities</th>
+                <th>Purpose</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>bloody_checks</code></td>
+                <td><code>packages/core</code></td>
+                <td><span class="pill gold">caps: []</span></td>
+                <td>Pure-Blood TOML parser, glob matcher &amp; walker, SHA-256, Kahn DAG scheduler, native rule engine, verdict cache, JSON receipts</td>
+              </tr>
+              <tr>
+                <td><code>bloody_checks.cli</code></td>
+                <td><code>packages/cli</code></td>
+                <td><span class="pill">[.Env, .Fs, .Process, .Stdio, .Scheduler]</span></td>
+                <td>Standalone ~817 KB CLI binary (<code>init</code>, <code>explain</code>, <code>run</code>, <code>clean</code>)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="container">
+      <div class="section-kicker">hlix.ai Open-Source Blood Stack</div>
+      <div class="trio-grid">
+        <a class="trio-card " href="https://plasma.hlix.ai">
+          <div class="trio-domain">plasma.hlix.ai</div>
+          <h4>Plasma</h4>
+          <p>Blood-native web framework with typed effects, OpenAPI 3.1, async HTTP/1.1, and Cloudflare Workers Wasm.</p>
+        </a>
+        <a class="trio-card " href="https://agents.hlix.ai">
+          <div class="trio-domain">agents.hlix.ai</div>
+          <h4>bloody-agents</h4>
+          <p>Durable serverless agent runtime with append-only replay logs, human approvals, and explicit capabilities.</p>
+        </a>
+        <a class="trio-card current" href="https://checks.hlix.ai">
+          <div class="trio-domain">checks.hlix.ai</div>
+          <h4>bloody-checks</h4>
+          <p>Incremental content-hashed verification runner and native policy scanner built to crush 25-minute CI walls.</p>
+        </a>
+      </div>
+      <div class="footer-bottom">
+        <div class="footer-hlix">
+          <span>Built in Blood by</span>
+          <a href="https://hlix.ai" target="_blank" rel="noopener"><img src="./assets/hlix-logo-wordmark-dark-bg.png" alt="hlix.ai" /></a>
+          <span>· MIT License</span>
+        </div>
+        <div style="display:flex;gap:16px;">
+          <a href="https://github.com/hlix-ai/bloody-checks" target="_blank" rel="noopener">GitHub</a>
+          <a href="https://hlix.ai" target="_blank" rel="noopener">hlix.ai</a>
+          <a href="https://github.com/anomalyco/blood" target="_blank" rel="noopener">Blood Lang</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+  <script src="./app.js"></script>
+</body>
+</html>

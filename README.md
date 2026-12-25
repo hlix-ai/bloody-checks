@@ -1,3 +1,9 @@
+<!-- hlix-site-header -->
+<p align="left">
+  <a href="https://checks.hlix.ai"><img src="site/assets/checks-logo.svg" alt="bloody-checks" height="48" /></a>
+</p>
+
+[![Website](https://img.shields.io/badge/docs-checks.hlix.ai-E40017?style=flat-square)](https://checks.hlix.ai) [![Built by hlix.ai](https://img.shields.io/badge/by-hlix.ai-0B0B0C?style=flat-square)](https://hlix.ai)
 # bloody-checks
 
 A standalone, project-agnostic, content-hashed incremental verifier written in [Blood](https://blood-lang.org).

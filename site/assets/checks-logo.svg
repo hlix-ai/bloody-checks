@@ -1,0 +1,27 @@
+<svg width="336" height="64" viewBox="0 0 336 64" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="bloody-checks by hlix.ai">
+  <defs>
+    <linearGradient id="ck_bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#141418"/>
+      <stop offset="100%" stop-color="#09090B"/>
+    </linearGradient>
+    <linearGradient id="ck_grad" x1="32" y1="9" x2="32" y2="55" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E40017"/>
+      <stop offset="56%" stop-color="#FF7A00"/>
+      <stop offset="100%" stop-color="#FFCC00"/>
+    </linearGradient>
+    <linearGradient id="ck_stroke" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E40017" stop-opacity="0.45"/>
+      <stop offset="55%" stop-color="#FFFFFF" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#FFCC00" stop-opacity="0.35"/>
+    </linearGradient>
+  </defs>
+  
+  <rect x="1.5" y="1.5" width="61" height="61" rx="14" fill="url(#ck_bg)" stroke="url(#ck_stroke)" stroke-width="1.5"/>
+  <path d="M32 9.5 C32 9.5 49.5 27.2 49.5 38.2 C49.5 47.9 41.7 54.5 32 54.5 C22.3 54.5 14.5 47.9 14.5 38.2 C14.5 27.2 32 9.5 32 9.5 Z" fill="url(#ck_grad)"/>
+  <!-- Bold negative-space verification checkmark -->
+  <path d="M22.2 37.8 L29.2 44.6 L43.6 28.4" stroke="#0B0B0C" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <!-- Precision apex cache-hash dot -->
+  <circle cx="32" cy="21.5" r="2.5" fill="#0B0B0C"/>
+
+  <text x="80" y="42" fill="#FAFAFA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="30" font-weight="800" letter-spacing="-0.035em">bloody<tspan fill="#FF7A00">-</tspan>checks</text>
+</svg>
