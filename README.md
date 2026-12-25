@@ -21,6 +21,8 @@
   [CI](#saving-ci-minutes-with-github-actions) ·
   [Docs](https://checks.hlix.ai/#docs) ·
   [Blood Stack](#part-of-the-hlix-open-source-blood-stack)
+  <br/>
+  ⭐ [Support us with a star on GitHub](https://github.com/hlix-ai/bloody-checks)
 </p>
 
 </div>
@@ -136,6 +138,9 @@ jobs:
 ## License
 
 MIT
+
+> [!TIP]
+> **Enjoying bloody-checks?** Support the project with a star on GitHub: [⭐ Star hlix-ai/bloody-checks](https://github.com/hlix-ai/bloody-checks). It helps other Blood developers discover it, and it genuinely helps us keep improving it.
 
 ## Part of the Hlix Open-Source Blood Stack
 
