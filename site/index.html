@@ -23,11 +23,11 @@
     <div class="container topbar-inner">
       <div class="brand-group">
         <a class="brand-tool-logo" href="#" title="bloody-checks">
-          <img src="./assets/checks-logo.svg" alt="bloody-checks" />
+          <img src="./assets/checks-logo.svg" height="30" alt="bloody-checks" />
         </a>
         <a class="brand-by-hlix" href="https://hlix.ai" target="_blank" rel="noopener" title="Built by hlix.ai">
           <span>by</span>
-          <img src="./assets/hlix-logo-wordmark-dark-bg.png" alt="hlix.ai" />
+          <img src="./assets/hlix-wordmark.svg" width="43" height="12" alt="hlix.ai" />
         </a>
       </div>
       <nav class="nav-links" aria-label="hlix.ai open-source stack">
@@ -45,7 +45,7 @@
   <main>
     <section class="hero">
       <div class="container">
-        <div class="hero-mark"><img src="./assets/checks-favicon.svg" alt="bloody-checks mark" /></div>
+        <div class="hero-mark"><img src="./assets/checks-favicon.svg" width="68" height="68" alt="bloody-checks mark" /></div>
         <div class="hero-badge"><span class="dot"></span> Blood 0.0.23+ · ~817 KB Native Binary · Any Language · MIT</div>
         <h1>Crush 25-minute CI walls with <span class="grad-text">content-hashed</span> checks.</h1>
         <p class="hero-sub">
@@ -68,20 +68,20 @@
 
         <div class="stat-strip">
           <div class="stat-card">
-            <div class="stat-value grad-text">~817 KB</div>
+            <div class="stat-value grad-text">34.4× faster</div>
+            <div class="stat-label">Warm cached run · 2.31 s vs 79.43 s</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value grad-text">15.5× faster</div>
+            <div class="stat-label">1-file PR edit with --changed · 5.13 s</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value grad-text">21,508 files</div>
+            <div class="stat-label">Production monorepo · 23 targets</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value grad-text">817 KB</div>
             <div class="stat-label">Standalone native binary</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-value grad-text">SHA-256</div>
-            <div class="stat-label">Pure-Blood parallel verdict cache</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-value grad-text">DAG Waves</div>
-            <div class="stat-label">Multi-threaded topological runner</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-value grad-text">0 Runtimes</div>
-            <div class="stat-label">Drop-in for TS, Rust, Go, Py, Blood</div>
           </div>
         </div>
       </div>
@@ -132,25 +132,163 @@
       <div class="container">
         <div class="section-head">
           <div>
-            <div class="section-kicker">Live Hlix Monorepo Proof of Concept</div>
+            <div class="section-kicker">Real-World Production Monorepo Benchmark</div>
             <h2 class="section-title">Verified Apple M5 Max Benchmarks</h2>
             <p class="section-desc">
-              <code>bloody-checks</code> is being benchmarked live on the Hlix production monorepo (baseline vs. cold cache vs. warm cached vs. 1-file PR diff vs. native policy scan).
+              <code>bloody-checks</code> benchmarked on a real-world production monorepo: <strong>21,508 files · 18 packages · 23 targets (3-wave DAG) · TypeScript + Astro + Bun monorepo on Apple M5 Max</strong>, plus 3 native Blood static policy rules.
             </p>
           </div>
         </div>
 
-        <div class="bench-card full">
-          <div class="bench-top">
-            <div>
-              <div class="bench-name">Hlix Monorepo Benchmark Suite (Apple M5 Max)</div>
-              <div class="bench-sub">Cold run · Warm cached run · 1-file PR diff (--changed) · Native policy scan</div>
+        <div class="bench-grid">
+          <div class="bench-card">
+            <div class="bench-top">
+              <div>
+                <div class="bench-name">1-file PR edit, full 23-target suite</div>
+                <div class="bench-sub">19/23 targets served from the verdict cache · lower is better</div>
+              </div>
+              <span class="bench-mult">10.7× faster</span>
             </div>
-            <span class="bench-mult">Live receipts updating</span>
+            <div class="bar-row">
+              <div class="bar-meta"><span class="bar-label primary">bloody-checks</span><span class="bar-val primary">7.40 s</span></div>
+              <div class="bar-track"><div class="bar-fill primary" data-width="9.3%"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-meta"><span class="bar-label">Sequential baseline</span><span class="bar-val">79.43 s</span></div>
+              <div class="bar-track"><div class="bar-fill baseline" data-width="100%"></div></div>
+            </div>
           </div>
-          <p style="margin:0;color:var(--muted);font-size:14px;">
-            We never publish synthetic or estimated benchmark numbers. Live wall-clock timings and signed JSON receipts from the Hlix monorepo proof-of-concept run are currently finishing on Apple M5 Max and will appear here directly from <code>.bloody-checks-cache/last-receipt.json</code>.
-          </p>
+
+          <div class="bench-card">
+            <div class="bench-top">
+              <div>
+                <div class="bench-name">1-file PR edit with <code>--changed</code></div>
+                <div class="bench-sub">7 affected targets, 3 cached · lower is better</div>
+              </div>
+              <span class="bench-mult">15.5× faster</span>
+            </div>
+            <div class="bar-row">
+              <div class="bar-meta"><span class="bar-label primary">bloody-checks --changed</span><span class="bar-val primary">5.13 s</span></div>
+              <div class="bar-track"><div class="bar-fill primary" data-width="6.5%"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-meta"><span class="bar-label">Sequential baseline</span><span class="bar-val">79.43 s</span></div>
+              <div class="bar-track"><div class="bar-fill baseline" data-width="100%"></div></div>
+            </div>
+          </div>
+
+          <div class="bench-card">
+            <div class="bench-top">
+              <div>
+                <div class="bench-name">Warm cached run (0 files changed)</div>
+                <div class="bench-sub">23/23 targets cached · lower is better</div>
+              </div>
+              <span class="bench-mult">34.4× faster</span>
+            </div>
+            <div class="bar-row">
+              <div class="bar-meta"><span class="bar-label primary">bloody-checks warm</span><span class="bar-val primary">2.31 s</span></div>
+              <div class="bar-track"><div class="bar-fill primary" data-width="2.9%"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-meta"><span class="bar-label">Sequential baseline</span><span class="bar-val">79.43 s</span></div>
+              <div class="bar-track"><div class="bar-fill baseline" data-width="100%"></div></div>
+            </div>
+          </div>
+
+          <div class="bench-card">
+            <div class="bench-top">
+              <div>
+                <div class="bench-name">Native Blood policy rules vs. Bun/TS</div>
+                <div class="bench-sub">3 static policy rules · 9,731 file scans · uncached · lower is better</div>
+              </div>
+              <span class="bench-mult">1.34× faster</span>
+            </div>
+            <div class="bar-row">
+              <div class="bar-meta"><span class="bar-label primary">Native Blood (end-to-end · 142 ms pure parallel scan)</span><span class="bar-val primary">465.4 ms</span></div>
+              <div class="bar-track"><div class="bar-fill primary" data-width="74.8%"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-meta"><span class="bar-label">Bun/TS equivalent</span><span class="bar-val">622.1 ms</span></div>
+              <div class="bar-track"><div class="bar-fill baseline" data-width="100%"></div></div>
+            </div>
+          </div>
+
+          <div class="bench-card full">
+            <div class="bench-top">
+              <div>
+                <div class="bench-name">Full results: production monorepo (Apple M5 Max)</div>
+                <div class="bench-sub">21,508 files · 18 packages · 23 targets across a 3-wave DAG + 3 native Blood static policy rules</div>
+              </div>
+              <span class="bench-mult">Verified</span>
+            </div>
+            <div class="table-wrap">
+              <table class="bench-table">
+                <thead>
+                  <tr>
+                    <th>Run</th>
+                    <th class="num">Time</th>
+                    <th>Speedup vs. baseline</th>
+                    <th>Cache</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>Sequential baseline (18 TypeScript typechecks + vocab + tokens)</td>
+                    <td class="num">79.43 s</td>
+                    <td class="speed">1.0×</td>
+                    <td>0/20</td>
+                  </tr>
+                  <tr>
+                    <td><code>bloody-checks</code> cold (3-wave parallel DAG, 0 cached)</td>
+                    <td class="num">63.44 s <span style="color:var(--subtle)">(31.76 s with warm <code>.astro</code>)</span></td>
+                    <td class="speed">1.25× (2.5×)</td>
+                    <td>0/23</td>
+                  </tr>
+                  <tr>
+                    <td>1-file PR edit, full 23-target suite</td>
+                    <td class="num">7.40 s</td>
+                    <td class="speed">10.7× faster</td>
+                    <td>19/23 cached</td>
+                  </tr>
+                  <tr>
+                    <td>1-file PR edit with <code>--changed</code></td>
+                    <td class="num">5.13 s</td>
+                    <td class="speed">15.5× faster</td>
+                    <td>7 targets, 3 cached</td>
+                  </tr>
+                  <tr>
+                    <td>Warm cached run (0 files changed)</td>
+                    <td class="num">2.31 s</td>
+                    <td class="speed">34.4× faster</td>
+                    <td>23/23 cached</td>
+                  </tr>
+                  <tr>
+                    <td>Native Blood 3 policy rules (9,731 file scans, uncached) vs. Bun/TS equivalent</td>
+                    <td class="num">465.4 ms <span style="color:var(--subtle)">(142 ms pure parallel scan)</span> vs. 622.1 ms</td>
+                    <td class="speed">1.34× faster</td>
+                    <td>Identical 0-violation findings</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="bench-note">
+              Binary: <strong>817 KB</strong> (836,154 bytes) standalone native executable. Core package <code>packages/core</code> declares <code>caps: []</code>; <code>blood check</code> ok, 0 lint findings, 8/8 tests passing.
+            </p>
+          </div>
+        </div>
+        <div class="bench-grid" style="margin-top:18px;">
+          <figure class="bench-card full" style="margin:0;">
+            <img src="./assets/benchmarks/snap-01-speed-progression.png" alt="Production monorepo benchmark: bloody-checks from 79.43 s sequential to 2.31 s cached" width="1920" height="1080" loading="lazy" style="width:100%;height:auto;display:block;border-radius:8px;" />
+          </figure>
+          <figure class="bench-card" style="margin:0;">
+            <img src="./assets/benchmarks/snap-02-terminal-diff-and-cache.png" alt="Real terminal transcripts: 1-file PR edit vs. warm cached run across 23 checks" width="1920" height="1080" loading="lazy" style="width:100%;height:auto;display:block;border-radius:8px;" />
+          </figure>
+          <figure class="bench-card" style="margin:0;">
+            <img src="./assets/benchmarks/snap-03-native-policy-vs-bun.png" alt="Native Blood policy rules vs. Bun/TypeScript equivalent" width="1920" height="1080" loading="lazy" style="width:100%;height:auto;display:block;border-radius:8px;" />
+          </figure>
+        </div>
+        <div class="bench-footnote">
+          Real-world production monorepo · 21,508 files · 18 packages · 23 targets (3-wave DAG) · TypeScript + Astro + Bun · Apple M5 Max. Every number is a measured wall-clock timing.
         </div>
       </div>
     </section>
@@ -327,7 +465,7 @@ jobs:
       <div class="footer-bottom">
         <div class="footer-hlix">
           <span>Built in Blood by</span>
-          <a href="https://hlix.ai" target="_blank" rel="noopener"><img src="./assets/hlix-logo-wordmark-dark-bg.png" alt="hlix.ai" /></a>
+          <a href="https://hlix.ai" target="_blank" rel="noopener"><img src="./assets/hlix-wordmark.svg" width="57" height="16" alt="hlix.ai" /></a>
           <span>· MIT License</span>
         </div>
         <div style="display:flex;gap:16px;">
