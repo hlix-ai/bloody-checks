@@ -1,0 +1,34 @@
+# bloody-checks.toml — project-agnostic incremental verifier config
+cache_dir = ".bloody-checks-cache"
+ignore = [".git", "node_modules", ".bloody-checks-cache", "dist", "build", ".next", "target"]
+
+# Native Blood static/policy rule (runs directly in native code, zero Node/Python startup)
+[[rule]]
+name = "env-config-boundary"
+kind = "config_boundary"
+inputs = ["apps/backend/src/**/*.ts"]
+patterns = ["process.env."]
+allow_paths = ["apps/backend/src/config/settings.ts"]
+exclude = ["**/*.test.ts"]
+message = "Read environment variables through src/config/settings.ts"
+
+[[rule]]
+name = "no-debug-markers"
+kind = "forbid_pattern"
+inputs = ["apps/**/*.ts", "packages/**/*.ts"]
+patterns = ["DO_NOT_COMMIT", "debugger;"]
+message = "Remove debug markers before pushing"
+
+# Parallel, content-hashed shell checks in a DAG
+[[check]]
+name = "typecheck:shared"
+cmd = "bun run typecheck"
+cwd = "packages/shared"
+inputs = ["packages/shared/**/*", "tsconfig.json", "bun.lock"]
+
+[[check]]
+name = "typecheck:backend"
+cmd = "bun run typecheck"
+cwd = "apps/backend"
+inputs = ["apps/backend/**/*", "packages/shared/**/*", "tsconfig.json", "bun.lock"]
+depends_on = ["typecheck:shared", "env-config-boundary"]

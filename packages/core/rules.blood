@@ -1,0 +1,125 @@
+namespace bloody_checks;
+
+// Native Blood static/policy rule engine (forbid_pattern, require_pattern, config_boundary).
+
+fn ascii_lower(s: str) -> str {
+    let n = s.len();
+    let out = std.bytes.Bytes.with_capacity(n);
+    let i: u64 = 0;
+    while i < n {
+        let b = s.byte(i);
+        if b >= 65 && b <= 90 {
+            out.push_byte(b + 32);
+        } else {
+            out.push_byte(b);
+        }
+        i = i + 1;
+    }
+    match try out.to_str() { .Ok(v) => move v, .Err(_) => s.clone() }
+}
+
+fn trim_snippet(line: str) -> str {
+    let t = line.trim();
+    if t.len() <= 120 {
+        return t;
+    }
+    let cut = t.floor_char_boundary(117);
+    let prefix: view str = t[0..cut];
+    "${prefix}..."
+}
+
+fn check_single_file(root: str, rel_path: str, rule: RuleSpec, norm_patterns: [str]) -> Vec<Violation> needs { std.sys.Fs } {
+    let hits: Vec<Violation> = [];
+
+    if rule.kind == "config_boundary" && !rule.allow_paths.is_empty() {
+        if matches_any(rule.allow_paths.view_of(), rel_path) {
+            return hits;
+        }
+    }
+
+    let full = std.path.join(root, rel_path);
+    let content_opt: Option<str> = try std.sys.Fs.read_text(full);
+    let .Some(content) = content_opt else { return hits; };
+
+    if rule.kind == "require_pattern" {
+        let hay = if rule.case_insensitive { ascii_lower(content) } else { content };
+        let found = for pat in norm_patterns {
+            if hay.contains(pat) {
+                break true;
+            }
+        } else { false };
+        if !found {
+            let first_pat = if rule.patterns.len() > 0 { rule.patterns[0].clone() } else { "" };
+            let msg = if !rule.message.is_empty() {
+                rule.message.clone()
+            } else {
+                "file is missing required pattern '${first_pat}'"
+            };
+            hits.push(Violation {
+                rule: rule.name.clone(),
+                file: rel_path.clone(),
+                line: 1,
+                pattern: move first_pat,
+                message: move msg,
+                snippet: "",
+            });
+        }
+        return hits;
+    }
+
+    let lines = content.lines();
+    let idx: u64 = 0;
+    while idx < lines.len() {
+        let line = lines[idx];
+        let hay = if rule.case_insensitive { ascii_lower(line) } else { line.clone() };
+        let p_idx: u64 = 0;
+        while p_idx < norm_patterns.len() {
+            if hay.contains(norm_patterns[p_idx]) {
+                let raw_pat = rule.patterns[p_idx].clone();
+                let msg = if !rule.message.is_empty() {
+                    rule.message.clone()
+                } else if rule.kind == "config_boundary" {
+                    "config boundary violation: '${raw_pat}' is not allowed outside allow_paths"
+                } else {
+                    "forbidden pattern '${raw_pat}'"
+                };
+                hits.push(Violation {
+                    rule: rule.name.clone(),
+                    file: rel_path.clone(),
+                    line: idx + 1,
+                    pattern: move raw_pat,
+                    message: move msg,
+                    snippet: trim_snippet(line),
+                });
+                break;
+            }
+            p_idx = p_idx + 1;
+        }
+        idx = idx + 1;
+    }
+    hits
+}
+
+/// Evaluates a native policy RuleSpec across matched files in parallel.
+pub fn eval_rule(root: str, rule: RuleSpec, files: [str]) -> Vec<Violation> needs { std.sys.Fs, std.tasks.Tasks } {
+    let norm_patterns: Vec<str> = [];
+    for p in rule.patterns {
+        if rule.case_insensitive {
+            norm_patterns.push(ascii_lower(p));
+        } else {
+            norm_patterns.push(p.clone());
+        }
+    }
+
+    let per_file = std.tasks.par_map(files, |rel| {
+        check_single_file(root, rel, rule, norm_patterns.view_of())
+    });
+
+    let all: Vec<Violation> = [];
+    for chunk in move per_file {
+        for v in move chunk {
+            all.push(move v);
+        }
+    }
+    all
+}

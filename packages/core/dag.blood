@@ -1,0 +1,161 @@
+namespace bloody_checks;
+
+// Topological DAG scheduler with wave grouping, cycle detection, and subset filtering.
+
+@derive(std.Eq, std.Show)
+pub struct DagError {
+    pub message: str,
+}
+
+@derive(std.Eq, std.Show)
+pub struct DagNode {
+    pub name: str,
+    pub is_rule: bool,
+    pub index: u64,
+    pub depends_on: Vec<str>,
+}
+
+/// Builds the full node list from a parsed Config.
+pub fn build_nodes(cfg: Config) -> Vec<DagNode> {
+    let nodes: Vec<DagNode> = [];
+    let i: u64 = 0;
+    while i < cfg.rules.len() {
+        let r = cfg.rules[i];
+        nodes.push(DagNode {
+            name: r.name.clone(),
+            is_rule: true,
+            index: i,
+            depends_on: r.depends_on.clone(),
+        });
+        i = i + 1;
+    }
+    let j: u64 = 0;
+    while j < cfg.checks.len() {
+        let c = cfg.checks[j];
+        nodes.push(DagNode {
+            name: c.name.clone(),
+            is_rule: false,
+            index: j,
+            depends_on: c.depends_on.clone(),
+        });
+        j = j + 1;
+    }
+    nodes
+}
+
+/// Selects only the requested target names plus their transitive dependencies.
+/// If only is empty, returns all nodes.
+pub fn filter_with_deps(nodes: [DagNode], only: [str]) -> Vec<DagNode> fails { DagError } {
+    if only.is_empty() {
+        let all: Vec<DagNode> = [];
+        for n in nodes {
+            all.push(n.clone());
+        }
+        return all;
+    }
+
+    let by_name = Map.new<str, u64>();
+    let i: u64 = 0;
+    while i < nodes.len() {
+        by_name.insert(nodes[i].name.clone(), i);
+        i = i + 1;
+    }
+
+    let keep = Set.new<str>();
+    let stack: Vec<str> = [];
+    for target in only {
+        if !by_name.contains(target) {
+            fail DagError { message: "unknown check or rule: '${target}'" };
+        }
+        if keep.insert(target.clone()) {
+            stack.push(target.clone());
+        }
+    }
+
+    while !stack.is_empty() {
+        let cur = match try stack.pop() { .Ok(v) => move v, .Err(_) => break };
+        let idx = match try by_name.get(cur) { .Ok(v) => v, .Err(_) => continue };
+        for dep in nodes[idx].depends_on {
+            if !by_name.contains(dep) {
+                fail DagError { message: "check/rule '${nodes[idx].name}' depends on unknown target '${dep}'" };
+            }
+            if keep.insert(dep.clone()) {
+                stack.push(dep.clone());
+            }
+        }
+    }
+
+    let out: Vec<DagNode> = [];
+    for n in nodes {
+        if keep.contains(n.name) {
+            out.push(n.clone());
+        }
+    }
+    out
+}
+
+/// Computes topological execution waves using Kahn's algorithm.
+/// Every node within a wave is independent and safe to execute concurrently.
+pub fn schedule_waves(nodes: [DagNode]) -> Vec<Vec<DagNode>> fails { DagError } {
+    let n = nodes.len();
+    let by_name = Map.new<str, u64>();
+    let i: u64 = 0;
+    while i < n {
+        by_name.insert(nodes[i].name.clone(), i);
+        i = i + 1;
+    }
+
+    let in_deg = Vec.filled<u64>(n, 0);
+    let dependents: Vec<Vec<u64>> = [];
+    i = 0;
+    while i < n {
+        dependents.push([]);
+        i = i + 1;
+    }
+
+    i = 0;
+    while i < n {
+        for dep in nodes[i].depends_on {
+            let dep_idx = try { by_name.get(dep)? } catch {
+                _ => fail DagError { message: "check/rule '${nodes[i].name}' depends on unknown target '${dep}'" }
+            };
+            dependents[dep_idx].push(i);
+            in_deg[i] = in_deg[i] + 1;
+        }
+        i = i + 1;
+    }
+
+    let ready: Vec<u64> = [];
+    i = 0;
+    while i < n {
+        if in_deg[i] == 0 {
+            ready.push(i);
+        }
+        i = i + 1;
+    }
+
+    let waves: Vec<Vec<DagNode>> = [];
+    let scheduled: u64 = 0;
+
+    while !ready.is_empty() {
+        let wave: Vec<DagNode> = [];
+        let next_ready: Vec<u64> = [];
+        for idx in ready {
+            wave.push(nodes[idx].clone());
+            scheduled = scheduled + 1;
+            for child in dependents[idx] {
+                in_deg[child] = in_deg[child] - 1;
+                if in_deg[child] == 0 {
+                    next_ready.push(child);
+                }
+            }
+        }
+        waves.push(move wave);
+        ready = move next_ready;
+    }
+
+    if scheduled != n {
+        fail DagError { message: "dependency cycle detected in bloody-checks.toml" };
+    }
+    waves
+}

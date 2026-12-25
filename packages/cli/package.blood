@@ -1,0 +1,10 @@
+/// Standalone native CLI binary for bloody-checks.
+Package {
+    name: "bloody_checks.cli"
+    version: "0.1.0"
+    entry: "bloody_checks.cli.main"
+    caps: [.Env, .Fs, .Process, .Stdio, .Scheduler]
+    deps: [
+        Dep { name: "bloody_checks", caps: [] }
+    ]
+}

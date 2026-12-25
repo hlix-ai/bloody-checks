@@ -1,0 +1,208 @@
+namespace bloody_checks;
+
+test "sha256 matches FIPS 180-4 test vectors" {
+    assert(sha256_str("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    assert(sha256_str("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    assert(sha256_str("bloody-checks") == sha256_str("bloody-checks"));
+    assert(sha256_str("bloody-checks") != sha256_str("bloody-checks!"));
+}
+
+test "glob_match supports exact, wildcard, recursive **, and dir prefix" {
+    assert(glob_match("package.json", "package.json"));
+    assert(glob_match("apps/backend/src", "apps/backend/src/index.ts"));
+    assert(glob_match("apps/**/*.ts", "apps/backend/src/index.ts"));
+    assert(glob_match("apps/**/*.ts", "apps/index.ts"));
+    assert(!glob_match("apps/**/*.ts", "packages/shared/index.ts"));
+    assert(glob_match("src/*.blood", "src/main.blood"));
+    assert(!glob_match("src/*.blood", "src/nested/main.blood"));
+    assert(glob_match("a/?/c.txt", "a/b/c.txt"));
+    assert(!glob_match("a/?/c.txt", "a/bb/c.txt"));
+    assert(glob_match("./src/**/*.ts", "src/a/b.ts"));
+}
+
+test "parse_config parses checks, native rules, and multiline arrays" {
+    let toml = "cache_dir = \".my-cache\"\n\n[[rule]]\nname = \"env-boundary\"\nkind = \"config_boundary\"\ninputs = [\n  \"src/**/*.ts\",\n]\npatterns = [\"process.env.\"]\nallow_paths = [\"src/config/settings.ts\"]\nexclude = [\"**/*.test.ts\"]\nmessage = \"Use settings.ts\"\n\n[[check]]\nname = \"typecheck\"\ncmd = \"echo ok\"\ninputs = [\"src/**/*.ts\"]\ndepends_on = [\"env-boundary\"]\n";
+    let cfg = parse_config(toml)?;
+    assert(cfg.cache_dir == ".my-cache");
+    assert(cfg.rules.len() == 1);
+    assert(cfg.checks.len() == 1);
+    assert(cfg.rules[0].name == "env-boundary");
+    assert(cfg.rules[0].kind == "config_boundary");
+    assert(cfg.rules[0].allow_paths.len() == 1);
+    assert(cfg.checks[0].depends_on.len() == 1);
+}
+
+test "parse_config rejects duplicate names and invalid rule kinds" {
+    let bad_kind = "[[rule]]\nname = \"r1\"\nkind = \"bogus\"\npatterns = [\"x\"]\n";
+    let got_err = false;
+    try {
+        let _ = parse_config(bad_kind)?;
+    } catch {
+        ConfigError { .. } => { got_err = true; }
+    }
+    assert(got_err);
+
+    let dup = "[[check]]\nname = \"a\"\ncmd = \"true\"\n[[check]]\nname = \"a\"\ncmd = \"true\"\n";
+    let got_dup = false;
+    try {
+        let _ = parse_config(dup)?;
+    } catch {
+        ConfigError { .. } => { got_dup = true; }
+    }
+    assert(got_dup);
+}
+
+test "dag schedules topological waves and detects cycles" {
+    let nodes: Vec<DagNode> = [
+        DagNode { name: "a", is_rule: true, index: 0, depends_on: [] },
+        DagNode { name: "b", is_rule: false, index: 0, depends_on: [] },
+        DagNode { name: "c", is_rule: false, index: 1, depends_on: ["a", "b"] },
+        DagNode { name: "d", is_rule: false, index: 2, depends_on: ["c"] },
+    ];
+    let waves = schedule_waves(nodes.view_of())?;
+    assert(waves.len() == 3);
+    assert(waves[0].len() == 2);
+    assert(waves[1].len() == 1);
+    assert(waves[1][0].name == "c");
+    assert(waves[2].len() == 1);
+    assert(waves[2][0].name == "d");
+
+    let filtered = filter_with_deps(nodes.view_of(), ["c"])?;
+    assert(filtered.len() == 3);
+
+    let cyclic: Vec<DagNode> = [
+        DagNode { name: "x", is_rule: false, index: 0, depends_on: ["y"] },
+        DagNode { name: "y", is_rule: false, index: 1, depends_on: ["x"] },
+    ];
+    let hit_cycle = false;
+    try {
+        let _ = schedule_waves(cyclic.view_of())?;
+    } catch {
+        DagError { .. } => { hit_cycle = true; }
+    }
+    assert(hit_cycle);
+}
+
+test "end-to-end run_all: cold run, warm cache hit, invalidation on edit, and native policy rules" {
+    provide { std.sys.Host } {
+        provide { std.tasks.PoolTasks } {
+            let td = std.r#test.TempDir.with_prefix("bloody-checks-e2e")?;
+            let root = td.path();
+            defer { let _ = try std.r#test.TempDir.close(move td); }
+            std.sys.Fs.make_dir_all(std.path.join(root, "src/config"))?;
+            std.sys.write_text(std.path.join(root, "src/config/settings.ts"), "export const PORT = process.env.PORT;\n")?;
+            std.sys.write_text(std.path.join(root, "src/app.ts"), "import { PORT } from './config/settings';\nexport const x = PORT;\n")?;
+
+            let toml = "cache_dir = \".bloody-checks-cache\"\n[[rule]]\nname = \"env-boundary\"\nkind = \"config_boundary\"\ninputs = [\"src/**/*.ts\"]\npatterns = [\"process.env.\"]\nallow_paths = [\"src/config/settings.ts\"]\nmessage = \"Read env via settings.ts\"\n[[check]]\nname = \"shell-ok\"\ncmd = \"echo verified\"\ninputs = [\"src/**/*.ts\"]\ndepends_on = [\"env-boundary\"]\n";
+
+            let cfg = parse_config(toml)?;
+            let opts = RunOptions {
+                root: root.clone(),
+                config_path: "bloody-checks.toml",
+                no_cache: false,
+                only: [],
+                changed: false,
+                base_ref: "HEAD",
+            };
+
+            let r1 = run_all(cfg, opts)?;
+            assert(r1.passed);
+            assert(r1.total_nodes == 2);
+            assert(r1.cached_nodes == 0);
+
+            let r2 = run_all(cfg, opts)?;
+            assert(r2.passed);
+            assert(r2.cached_nodes == 2);
+
+            std.sys.write_text(std.path.join(root, "src/app.ts"), "export const bad = process.env.SECRET;\n")?;
+            let r3 = run_all(cfg, opts)?;
+            assert(!r3.passed);
+            assert(r3.failed_nodes == 1);
+            assert(r3.results[0].violations.len() == 1);
+            assert(r3.results[0].violations[0].file == "src/app.ts");
+            assert(r3.results[0].violations[0].line == 1);
+
+            clean_cache(std.path.join(root, ".bloody-checks-cache"))?;
+            assert(!std.sys.Fs.exists(std.path.join(root, ".bloody-checks-cache"))?);
+
+        }
+    }
+}
+
+test "native rules: forbid_pattern, require_pattern, and case_insensitive" {
+    provide { std.sys.Host } {
+        provide { std.tasks.PoolTasks } {
+            let td = std.r#test.TempDir.with_prefix("bloody-checks-rules")?;
+            let root = td.path();
+            defer { let _ = try std.r#test.TempDir.close(move td); }
+            std.sys.Fs.make_dir_all(std.path.join(root, "pkg"))?;
+            std.sys.write_text(std.path.join(root, "pkg/a.ts"), "// SPDX-License-Identifier: MIT\nexport const ok = 1;\n")?;
+            std.sys.write_text(std.path.join(root, "pkg/b.ts"), "export const x = 'Do_Not_Commit';\n")?;
+
+            let r_forbid = RuleSpec {
+                name: "no-dnc",
+                kind: "forbid_pattern",
+                inputs: ["pkg/**/*.ts"],
+                patterns: ["do_not_commit"],
+                allow_paths: [],
+                exclude: [],
+                depends_on: [],
+                message: "Remove marker",
+                case_insensitive: true,
+                always_run: false,
+            };
+            let v1 = eval_rule(root, r_forbid, ["pkg/a.ts", "pkg/b.ts"]);
+            assert(v1.len() == 1);
+            assert(v1[0].file == "pkg/b.ts");
+            assert(v1[0].line == 1);
+
+            let r_req = RuleSpec {
+                name: "license-header",
+                kind: "require_pattern",
+                inputs: ["pkg/**/*.ts"],
+                patterns: ["SPDX-License-Identifier"],
+                allow_paths: [],
+                exclude: [],
+                depends_on: [],
+                message: "Missing SPDX header",
+                case_insensitive: false,
+                always_run: false,
+            };
+            let v2 = eval_rule(root, r_req, ["pkg/a.ts", "pkg/b.ts"]);
+            assert(v2.len() == 1);
+            assert(v2[0].file == "pkg/b.ts");
+
+        }
+    }
+}
+
+test "explain_plan reports waves and cache hits accurately" {
+    provide { std.sys.Host } {
+        provide { std.tasks.PoolTasks } {
+            let td = std.r#test.TempDir.with_prefix("bloody-checks-explain")?;
+            let root = td.path();
+            defer { let _ = try std.r#test.TempDir.close(move td); }
+            std.sys.write_text(std.path.join(root, "hello.txt"), "hello\n")?;
+            let toml = "[[check]]\nname = \"echo-check\"\ncmd = \"echo hi\"\ninputs = [\"hello.txt\"]\n";
+            let cfg = parse_config(toml)?;
+            let opts = RunOptions {
+                root: root.clone(),
+                config_path: "bloody-checks.toml",
+                no_cache: false,
+                only: [],
+                changed: false,
+                base_ref: "HEAD",
+            };
+
+            let before = explain_plan(cfg, opts)?;
+            assert(before.contains("CACHE MISS"));
+
+            let r = run_all(cfg, opts)?;
+            assert(r.passed);
+
+            let after = explain_plan(cfg, opts)?;
+            assert(after.contains("CACHE HIT"));
+
+        }
+    }
+}

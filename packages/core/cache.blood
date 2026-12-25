@@ -1,0 +1,135 @@
+namespace bloody_checks;
+
+// Content-hashed incremental verdict cache stored under .bloody-checks-cache/.
+
+/// Hashes all unique relative file paths in parallel using SHA-256.
+pub fn hash_files_parallel(root: str, rel_paths: [str]) -> Map<str, str> needs { std.sys.Fs, std.tasks.Tasks } {
+    let pairs = std.tasks.par_map(rel_paths, |rel| {
+        let full = std.path.join(root, rel);
+        let digest = match try std.sys.Fs.read(full) {
+            .Ok(bytes) => sha256_bytes(bytes.view_of()),
+            .Err(_) => "MISSING",
+        };
+        (rel.clone(), move digest)
+    });
+
+    let map = Map.new<str, str>();
+    for (k, v) in move pairs {
+        map.insert(move k, move v);
+    }
+    map
+}
+
+fn append_field(mut buf: std.bytes.Bytes, tag: str, val: str) {
+    buf.push_str(tag);
+    buf.push_byte(61);
+    buf.push_str(val);
+    buf.push_byte(10);
+}
+
+fn append_list(mut buf: std.bytes.Bytes, tag: str, items: [str]) {
+    buf.push_str(tag);
+    buf.push_str(":\n");
+    for item in items {
+        buf.push_str("  ");
+        buf.push_str(item);
+        buf.push_byte(10);
+    }
+}
+
+fn append_files_and_deps(
+    mut buf: std.bytes.Bytes,
+    files: [str],
+    file_hashes: Map<str, str>,
+    dep_hashes: [str],
+) {
+    buf.push_str("files:\n");
+    for f in files {
+        buf.push_str("  ");
+        buf.push_str(f);
+        buf.push_byte(58);
+        match file_hashes.get_view(f) {
+            .Some(v) => buf.push_str(v),
+            .None => buf.push_str("NONE"),
+        }
+        buf.push_byte(10);
+    }
+    append_list(mut buf, "deps", dep_hashes);
+}
+
+/// Computes the deterministic SHA-256 cache key for a shell CheckSpec.
+pub fn compute_check_hash(
+    spec: CheckSpec,
+    files: [str],
+    file_hashes: Map<str, str>,
+    dep_hashes: [str],
+) -> str {
+    let buf = std.bytes.Bytes.with_capacity(512);
+    append_field(mut buf, "v", "1");
+    append_field(mut buf, "kind", "check");
+    append_field(mut buf, "name", spec.name);
+    append_field(mut buf, "cmd", spec.cmd);
+    append_field(mut buf, "cwd", spec.cwd);
+    append_files_and_deps(mut buf, files, file_hashes, dep_hashes);
+    sha256_bytes(buf.view_of())
+}
+
+/// Computes the deterministic SHA-256 cache key for a native RuleSpec.
+pub fn compute_rule_hash(
+    spec: RuleSpec,
+    files: [str],
+    file_hashes: Map<str, str>,
+    dep_hashes: [str],
+) -> str {
+    let buf = std.bytes.Bytes.with_capacity(512);
+    append_field(mut buf, "v", "1");
+    append_field(mut buf, "kind", "rule:${spec.kind}");
+    append_field(mut buf, "name", spec.name);
+    append_field(mut buf, "message", spec.message);
+    append_field(mut buf, "ci", if spec.case_insensitive { "1" } else { "0" });
+    append_list(mut buf, "patterns", spec.patterns.view_of());
+    append_list(mut buf, "allow_paths", spec.allow_paths.view_of());
+    append_list(mut buf, "exclude", spec.exclude.view_of());
+    append_files_and_deps(mut buf, files, file_hashes, dep_hashes);
+    sha256_bytes(buf.view_of())
+}
+
+fn verdict_path(cache_root: str, hash: str) -> str {
+    std.path.join(std.path.join(cache_root, "verdicts"), "${hash}.json")
+}
+
+/// Looks up a cached verdict by content hash. Returns .None on cache miss or corrupt entry.
+pub fn read_cached_verdict(cache_root: str, hash: str) -> Option<NodeVerdict> needs { std.sys.Fs } {
+    let path = verdict_path(cache_root, hash);
+    let text_opt: Option<str> = try std.sys.Fs.read_text(path);
+    let .Some(text) = text_opt else { return .None; };
+    let v = match try std.json.decode<NodeVerdict>(text) { .Ok(val) => move val, .Err(_) => return .None };
+    if v.hash != hash {
+        return .None;
+    }
+    .Some(move v)
+}
+
+/// Persists a passing verdict in the content-addressed cache.
+pub fn write_cached_verdict(cache_root: str, verdict: NodeVerdict) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = std.path.join(cache_root, "verdicts");
+    std.sys.Fs.make_dir_all(dir)?;
+    let path = verdict_path(cache_root, verdict.hash);
+    let json = std.json.encode(verdict);
+    std.sys.write_text(path, json)?;
+}
+
+/// Writes the latest run receipt to <cache_dir>/last-receipt.json.
+pub fn write_last_receipt(cache_root: str, receipt: Receipt) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(cache_root)?;
+    let path = std.path.join(cache_root, "last-receipt.json");
+    std.sys.write_text(path, format_receipt_json(receipt))?;
+}
+
+/// Removes the cache directory if it exists.
+pub fn clean_cache(cache_root: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let exists = std.sys.Fs.exists(cache_root)?;
+    if exists {
+        std.sys.Fs.remove_tree(cache_root)?;
+    }
+}

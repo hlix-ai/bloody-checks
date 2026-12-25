@@ -1,0 +1,6 @@
+bin/
+.bloody-checks-cache/
+.blood/
+*.o
+*.out
+.DS_Store

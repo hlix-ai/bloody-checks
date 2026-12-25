@@ -1,0 +1,421 @@
+namespace bloody_checks;
+
+/// Error raised when parsing bloody-checks.toml fails.
+@derive(std.Eq, std.Show)
+pub struct ConfigError {
+    pub line: u64,
+    pub message: str,
+}
+
+/// Shell command check entry ([[check]]).
+@derive(std.Eq, std.Show)
+pub struct CheckSpec {
+    pub name: str,
+    pub cmd: str,
+    pub inputs: Vec<str>,
+    pub depends_on: Vec<str>,
+    pub cwd: str,
+    pub always_run: bool,
+}
+
+/// Native Blood static/policy rule entry ([[rule]]).
+/// Supported kind values:
+/// - "forbid_pattern": fail if any matched file contains any pattern
+/// - "require_pattern": fail if any matched file lacks all listed patterns
+/// - "config_boundary": fail if any matched file outside allow_paths contains any pattern
+@derive(std.Eq, std.Show)
+pub struct RuleSpec {
+    pub name: str,
+    pub kind: str,
+    pub inputs: Vec<str>,
+    pub patterns: Vec<str>,
+    pub allow_paths: Vec<str>,
+    pub exclude: Vec<str>,
+    pub depends_on: Vec<str>,
+    pub message: str,
+    pub case_insensitive: bool,
+    pub always_run: bool,
+}
+
+/// Parsed bloody-checks.toml configuration.
+@derive(std.Eq, std.Show)
+pub struct Config {
+    pub cache_dir: str,
+    pub max_concurrency: u64,
+    pub ignore: Vec<str>,
+    pub checks: Vec<CheckSpec>,
+    pub rules: Vec<RuleSpec>,
+}
+
+pub fn default_ignores() -> Vec<str> {
+    [
+        ".git",
+        "node_modules",
+        ".bloody-checks-cache",
+        ".blood",
+        "dist",
+        "build",
+        ".next",
+        ".turbo",
+        "target",
+        "coverage",
+    ]
+}
+
+fn empty_check() -> CheckSpec {
+    CheckSpec {
+        name: "",
+        cmd: "",
+        inputs: [],
+        depends_on: [],
+        cwd: "",
+        always_run: false,
+    }
+}
+
+fn empty_rule() -> RuleSpec {
+    RuleSpec {
+        name: "",
+        kind: "forbid_pattern",
+        inputs: [],
+        patterns: [],
+        allow_paths: [],
+        exclude: [],
+        depends_on: [],
+        message: "",
+        case_insensitive: false,
+        always_run: false,
+    }
+}
+
+fn strip_comment(line: str) -> str {
+    let in_double = false;
+    let in_single = false;
+    let escaped = false;
+    let n = line.len();
+    let i: u64 = 0;
+    while i < n {
+        let b = line.byte(i);
+        if escaped {
+            escaped = false;
+        } else if in_double {
+            if b == 92 {
+                escaped = true;
+            } else if b == 34 {
+                in_double = false;
+            }
+        } else if in_single {
+            if b == 39 {
+                in_single = false;
+            }
+        } else {
+            if b == 34 {
+                in_double = true;
+            } else if b == 39 {
+                in_single = true;
+            } else if b == 35 {
+                let part: view str = line[0..i];
+                return part.trim();
+            }
+        }
+        i = i + 1;
+    }
+    line.trim()
+}
+
+fn parse_quoted_string(raw: str, line_no: u64) -> str fails { ConfigError } {
+    let s = raw.trim();
+    if s.len() < 2 {
+        fail ConfigError { line: line_no, message: "expected quoted string, got: ${s}" };
+    }
+    let first = s.byte(0);
+    let last = s.byte(s.len() - 1);
+    if first == 39 && last == 39 {
+        let inner: view str = s[1..(s.len() - 1)];
+        return inner.to_owned();
+    }
+    if first != 34 || last != 34 {
+        fail ConfigError { line: line_no, message: "expected quoted string, got: ${s}" };
+    }
+    let out = std.bytes.Bytes.with_capacity(s.len());
+    let i: u64 = 1;
+    let end = s.len() - 1;
+    while i < end {
+        let b = s.byte(i);
+        if b == 92 && i + 1 < end {
+            let next = s.byte(i + 1);
+            if next == 110 { out.push_byte(10); }
+            else if next == 116 { out.push_byte(9); }
+            else if next == 114 { out.push_byte(13); }
+            else if next == 34 { out.push_byte(34); }
+            else if next == 92 { out.push_byte(92); }
+            else { out.push_byte(next); }
+            i = i + 2;
+        } else {
+            out.push_byte(b);
+            i = i + 1;
+        }
+    }
+    try { out.to_str()? } catch { _ => fail ConfigError { line: line_no, message: "invalid UTF-8 in string" } }
+}
+
+fn parse_string_array(raw: str, line_no: u64) -> Vec<str> fails { ConfigError } {
+    let s = raw.trim();
+    if s.len() < 2 || s.byte(0) != 91 || s.byte(s.len() - 1) != 93 {
+        fail ConfigError { line: line_no, message: "expected array [...], got: ${s}" };
+    }
+    let items: Vec<str> = [];
+    let i: u64 = 1;
+    let end = s.len() - 1;
+    let in_double = false;
+    let in_single = false;
+    let escaped = false;
+    let start = i;
+
+    while i < end {
+        let b = s.byte(i);
+        if escaped {
+            escaped = false;
+        } else if in_double {
+            if b == 92 { escaped = true; }
+            else if b == 34 { in_double = false; }
+        } else if in_single {
+            if b == 39 { in_single = false; }
+        } else {
+            if b == 34 { in_double = true; }
+            else if b == 39 { in_single = true; }
+            else if b == 44 {
+                let seg_v: view str = s[start..i];
+                let seg = seg_v.trim();
+                if !seg.is_empty() {
+                    items.push(parse_quoted_string(seg, line_no)?);
+                }
+                start = i + 1;
+            }
+        }
+        i = i + 1;
+    }
+    let tail_v: view str = s[start..end];
+    let tail = tail_v.trim();
+    if !tail.is_empty() {
+        items.push(parse_quoted_string(tail, line_no)?);
+    }
+    items
+}
+
+fn parse_bool(raw: str, line_no: u64) -> bool fails { ConfigError } {
+    let s = raw.trim();
+    if s == "true" { return true; }
+    if s == "false" { return false; }
+    fail ConfigError { line: line_no, message: "expected true or false, got: ${s}" }
+}
+
+fn parse_u64_val(raw: str, line_no: u64) -> u64 fails { ConfigError } {
+    let s = raw.trim();
+    try {
+        std.num.parse_u64(s)?
+    } catch {
+        _ => fail ConfigError { line: line_no, message: "expected integer, got: ${s}" }
+    }
+}
+
+fn count_brackets(s: str) -> i64 {
+    let delta: i64 = 0;
+    let in_double = false;
+    let in_single = false;
+    let escaped = false;
+    let n = s.len();
+    let i: u64 = 0;
+    while i < n {
+        let b = s.byte(i);
+        if escaped {
+            escaped = false;
+        } else if in_double {
+            if b == 92 { escaped = true; }
+            else if b == 34 { in_double = false; }
+        } else if in_single {
+            if b == 39 { in_single = false; }
+        } else {
+            if b == 34 { in_double = true; }
+            else if b == 39 { in_single = true; }
+            else if b == 91 { delta = delta + 1; }
+            else if b == 93 { delta = delta - 1; }
+        }
+        i = i + 1;
+    }
+    delta
+}
+
+fn flush_section(
+    section: u64,
+    mut checks: Vec<CheckSpec>,
+    mut rules: Vec<RuleSpec>,
+    move cur_check: CheckSpec,
+    move cur_rule: RuleSpec,
+    line_no: u64,
+) -> (CheckSpec, RuleSpec) fails { ConfigError } {
+    if section == 1 {
+        if cur_check.name.is_empty() {
+            fail ConfigError { line: line_no, message: "[[check]] is missing required field 'name'" };
+        }
+        if cur_check.cmd.is_empty() {
+            fail ConfigError { line: line_no, message: "[[check]] '${cur_check.name}' is missing required field 'cmd'" };
+        }
+        checks.push(move cur_check);
+        return (empty_check(), move cur_rule);
+    }
+    if section == 2 {
+        if cur_rule.name.is_empty() {
+            fail ConfigError { line: line_no, message: "[[rule]] is missing required field 'name'" };
+        }
+        if cur_rule.kind != "forbid_pattern" && cur_rule.kind != "require_pattern" && cur_rule.kind != "config_boundary" {
+            fail ConfigError { line: line_no, message: "[[rule]] '${cur_rule.name}' has unknown kind: ${cur_rule.kind}" };
+        }
+        if cur_rule.patterns.is_empty() {
+            fail ConfigError { line: line_no, message: "[[rule]] '${cur_rule.name}' requires at least one pattern" };
+        }
+        rules.push(move cur_rule);
+        return (move cur_check, empty_rule());
+    }
+    (move cur_check, move cur_rule)
+}
+
+/// Parses a bloody-checks.toml document into a validated Config.
+pub fn parse_config(text: str) -> Config fails { ConfigError } {
+    let cache_dir = ".bloody-checks-cache";
+    let max_concurrency: u64 = 0;
+    let ignore = default_ignores();
+    let checks: Vec<CheckSpec> = [];
+    let rules: Vec<RuleSpec> = [];
+
+    let section: u64 = 0;
+    let cur_check = empty_check();
+    let cur_rule = empty_rule();
+
+    let lines = text.lines();
+    let n = lines.len();
+    let idx: u64 = 0;
+
+    while idx < n {
+        let line_no = idx + 1;
+        let cleaned = strip_comment(lines[idx]);
+        idx = idx + 1;
+
+        if cleaned.is_empty() {
+            continue;
+        }
+
+        if cleaned == "[[check]]" {
+            let (nc, nr) = flush_section(section, mut checks, mut rules, move cur_check, move cur_rule, line_no)?;
+            cur_check = move nc;
+            cur_rule = move nr;
+            section = 1;
+            continue;
+        }
+        if cleaned == "[[rule]]" {
+            let (nc, nr) = flush_section(section, mut checks, mut rules, move cur_check, move cur_rule, line_no)?;
+            cur_check = move nc;
+            cur_rule = move nr;
+            section = 2;
+            continue;
+        }
+        if cleaned.starts_with("[") {
+            fail ConfigError { line: line_no, message: "unsupported section header: ${cleaned}" };
+        }
+
+        let eq_pos = try { cleaned.find("=")? } catch {
+            _ => fail ConfigError { line: line_no, message: "expected key = value, got: ${cleaned}" }
+        };
+        let key_v: view str = cleaned[0..eq_pos];
+        let key = key_v.trim();
+        let val_v: view str = cleaned[(eq_pos + 1)..cleaned.len()];
+        let val = val_v.trim();
+
+        let depth = count_brackets(val);
+        while depth > 0 && idx < n {
+            let next_clean = strip_comment(lines[idx]);
+            idx = idx + 1;
+            if !next_clean.is_empty() {
+                val = "${val} ${next_clean}";
+                depth = depth + count_brackets(next_clean);
+            }
+        }
+        if depth != 0 {
+            fail ConfigError { line: line_no, message: "unclosed array for key '${key}'" };
+        }
+
+        if section == 0 {
+            if key == "cache_dir" {
+                cache_dir = parse_quoted_string(val, line_no)?;
+            } else if key == "max_concurrency" {
+                max_concurrency = parse_u64_val(val, line_no)?;
+            } else if key == "ignore" {
+                ignore = parse_string_array(val, line_no)?;
+            } else {
+                fail ConfigError { line: line_no, message: "unknown top-level key: ${key}" };
+            }
+        } else if section == 1 {
+            if key == "name" {
+                cur_check.name = parse_quoted_string(val, line_no)?;
+            } else if key == "cmd" {
+                cur_check.cmd = parse_quoted_string(val, line_no)?;
+            } else if key == "inputs" {
+                cur_check.inputs = parse_string_array(val, line_no)?;
+            } else if key == "depends_on" {
+                cur_check.depends_on = parse_string_array(val, line_no)?;
+            } else if key == "cwd" {
+                cur_check.cwd = parse_quoted_string(val, line_no)?;
+            } else if key == "always_run" {
+                cur_check.always_run = parse_bool(val, line_no)?;
+            } else {
+                fail ConfigError { line: line_no, message: "unknown [[check]] key: ${key}" };
+            }
+        } else {
+            if key == "name" {
+                cur_rule.name = parse_quoted_string(val, line_no)?;
+            } else if key == "kind" {
+                cur_rule.kind = parse_quoted_string(val, line_no)?;
+            } else if key == "inputs" {
+                cur_rule.inputs = parse_string_array(val, line_no)?;
+            } else if key == "patterns" {
+                cur_rule.patterns = parse_string_array(val, line_no)?;
+            } else if key == "allow_paths" {
+                cur_rule.allow_paths = parse_string_array(val, line_no)?;
+            } else if key == "exclude" {
+                cur_rule.exclude = parse_string_array(val, line_no)?;
+            } else if key == "depends_on" {
+                cur_rule.depends_on = parse_string_array(val, line_no)?;
+            } else if key == "message" {
+                cur_rule.message = parse_quoted_string(val, line_no)?;
+            } else if key == "case_insensitive" {
+                cur_rule.case_insensitive = parse_bool(val, line_no)?;
+            } else if key == "always_run" {
+                cur_rule.always_run = parse_bool(val, line_no)?;
+            } else {
+                fail ConfigError { line: line_no, message: "unknown [[rule]] key: ${key}" };
+            }
+        }
+    }
+
+    let _ = flush_section(section, mut checks, mut rules, move cur_check, move cur_rule, n)?;
+
+    let seen = Set.new<str>();
+    for c in checks {
+        if !seen.insert(c.name.clone()) {
+            fail ConfigError { line: 0, message: "duplicate check/rule name: ${c.name}" };
+        }
+    }
+    for r in rules {
+        if !seen.insert(r.name.clone()) {
+            fail ConfigError { line: 0, message: "duplicate check/rule name: ${r.name}" };
+        }
+    }
+
+    Config {
+        cache_dir: move cache_dir,
+        max_concurrency: max_concurrency,
+        ignore: move ignore,
+        checks: move checks,
+        rules: move rules,
+    }
+}

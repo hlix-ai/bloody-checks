@@ -1,0 +1,466 @@
+namespace bloody_checks;
+
+// Orchestrates file discovery, parallel hashing, DAG wave execution, caching, and receipts.
+
+pub const VERSION: str = "0.1.0";
+
+@derive(std.Eq, std.Show)
+pub struct RunOptions {
+    pub root: str,
+    pub config_path: str,
+    pub no_cache: bool,
+    pub only: Vec<str>,
+    pub changed: bool,
+    pub base_ref: str,
+}
+
+fn run_shell_cmd(cmd_str: str, cwd: str) -> (i64, str) needs { std.sys.Process } {
+    let cmd = std.sys.command("/bin/sh");
+    cmd.args = ["-c", cmd_str.clone()];
+    cmd.cwd = cwd.clone();
+    cmd.stdout = .Capture;
+    cmd.stderr = .MergeStdout;
+    let out = match try std.sys.Process.run_status(cmd) {
+        .Ok(o) => move o,
+        .Err(_) => return (127, "failed to spawn /bin/sh"),
+    };
+    let code: i64 = match out.status {
+        .Code { code } => code.to_i64(),
+        .Signal { number } => 128 + number.to_i64(),
+        .Unknown => 1,
+    };
+    (code, out.stdout)
+}
+
+/// Collects modified, staged, and untracked files from git for --changed filtering.
+pub fn git_changed_files(root: str, base_ref: str) -> Vec<str> needs { std.sys.Process } {
+    let set = Set.new<str>();
+
+    let (_, status_out) = run_shell_cmd("git status --porcelain -uall", root);
+    for line in status_out.lines() {
+        if line.len() >= 4 {
+            let rest_v: view str = line[3..line.len()];
+            let path = rest_v.trim();
+            let arrow = match try path.find(" -> ") { .Ok(pos) => pos, .Err(_) => std.u64.MAX };
+            if arrow != std.u64.MAX {
+                let target_v: view str = path[(arrow + 4)..path.len()];
+                path = target_v.trim();
+            }
+            if !path.is_empty() {
+                set.insert(normalize_rel(path));
+            }
+        }
+    }
+
+    if !base_ref.is_empty() && base_ref != "HEAD" {
+        let (_, diff_out) = run_shell_cmd("git diff --name-only ${base_ref}", root);
+        for line in diff_out.lines() {
+            let p = normalize_rel(line);
+            if !p.is_empty() {
+                set.insert(move p);
+            }
+        }
+    }
+
+    let out: Vec<str> = [];
+    for item in set.items_view() {
+        out.push(item.clone());
+    }
+    out.sort();
+    out
+}
+
+fn filter_changed_nodes(
+    cfg: Config,
+    nodes: [DagNode],
+    node_files: Map<str, Vec<str>>,
+    changed_files: [str],
+) -> Vec<DagNode> fails { DagError } {
+    let changed_set = Set.new<str>();
+    for f in changed_files {
+        changed_set.insert(normalize_rel(f));
+    }
+
+    let direct: Vec<str> = [];
+    for n in nodes {
+        let always = if n.is_rule {
+            cfg.rules[n.index].always_run
+        } else {
+            cfg.checks[n.index].always_run
+        };
+        if always {
+            direct.push(n.name.clone());
+            continue;
+        }
+        let matched = match node_files.get_view(n.name) {
+            .Some(v) => v.to_owned(),
+            .None => continue,
+        };
+        let hit = for f in matched {
+            if changed_set.contains(f) {
+                break true;
+            }
+        } else { false };
+        if hit {
+            direct.push(n.name.clone());
+        }
+    }
+
+    if direct.is_empty() {
+        let empty: Vec<DagNode> = [];
+        return empty;
+    }
+
+    let affected = Set.new<str>();
+    let queue: Vec<str> = [];
+    for name in direct {
+        if affected.insert(name.clone()) {
+            queue.push(name.clone());
+        }
+    }
+    while !queue.is_empty() {
+        let cur = match try queue.pop() { .Ok(v) => move v, .Err(_) => break };
+        for n in nodes {
+            for dep in n.depends_on {
+                if dep == cur && affected.insert(n.name.clone()) {
+                    queue.push(n.name.clone());
+                }
+            }
+        }
+    }
+
+    let targets: Vec<str> = [];
+    for name in affected.items_view() {
+        targets.push(name.clone());
+    }
+    filter_with_deps(nodes, targets.view_of())?
+}
+
+fn collect_unique_files(nodes: [DagNode], node_files: Map<str, Vec<str>>) -> Vec<str> {
+    let uniq = Set.new<str>();
+    for n in nodes {
+        match node_files.get_view(n.name) {
+            .Some(fs) => {
+                let owned = fs.to_owned();
+                for f in owned {
+                    uniq.insert(f.clone());
+                }
+            }
+            .None => {}
+        }
+    }
+    let out: Vec<str> = [];
+    for f in uniq.items_view() {
+        out.push(f.clone());
+    }
+    out.sort();
+    out
+}
+
+fn resolve_dep_hashes(node: DagNode, hash_by_name: Map<str, str>) -> Vec<str> {
+    let out: Vec<str> = [];
+    for dep in node.depends_on {
+        let h = match hash_by_name.get_view(dep) {
+            .Some(v) => v.to_owned(),
+            .None => "",
+        };
+        out.push("${dep}:${h}");
+    }
+    out
+}
+
+fn compute_node_hash(
+    cfg: Config,
+    node: DagNode,
+    files: [str],
+    file_hashes: Map<str, str>,
+    dep_hashes: [str],
+) -> str {
+    if node.is_rule {
+        compute_rule_hash(cfg.rules[node.index], files, file_hashes, dep_hashes)
+    } else {
+        compute_check_hash(cfg.checks[node.index], files, file_hashes, dep_hashes)
+    }
+}
+
+fn execute_node(
+    cfg: Config,
+    opts: RunOptions,
+    cache_root: str,
+    node: DagNode,
+    files: [str],
+    hash: str,
+) -> NodeVerdict needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks } {
+    let t0 = std.perf.now_ns();
+
+    if node.is_rule {
+        let rule = cfg.rules[node.index];
+        if !opts.no_cache && !rule.always_run {
+            match read_cached_verdict(cache_root, hash) {
+                .Some(prev) => {
+                    if prev.passed {
+                        let elapsed = (std.perf.now_ns() - t0) / 1_000_000;
+                        return NodeVerdict {
+                            name: prev.name,
+                            kind: prev.kind,
+                            passed: true,
+                            cached: true,
+                            duration_ms: elapsed,
+                            hash: prev.hash,
+                            files_matched: files.len(),
+                            exit_code: 0,
+                            output: "",
+                            violations: [],
+                        };
+                    }
+                }
+                .None => {}
+            }
+        }
+
+        let violations = eval_rule(opts.root, rule, files);
+        let passed = violations.is_empty();
+        let elapsed = (std.perf.now_ns() - t0) / 1_000_000;
+        let verdict = NodeVerdict {
+            name: rule.name.clone(),
+            kind: "rule:${rule.kind}",
+            passed: passed,
+            cached: false,
+            duration_ms: elapsed,
+            hash: hash.clone(),
+            files_matched: files.len(),
+            exit_code: if passed { 0 } else { 1 },
+            output: "",
+            violations: move violations,
+        };
+        if passed && !rule.always_run {
+            match try write_cached_verdict(cache_root, verdict) { .Ok(()) => {}, .Err(err) => { let _ = err.kind; } }
+        }
+        return verdict;
+    }
+
+    let check = cfg.checks[node.index];
+    if !opts.no_cache && !check.always_run {
+        match read_cached_verdict(cache_root, hash) {
+            .Some(prev) => {
+                if prev.passed {
+                    let elapsed = (std.perf.now_ns() - t0) / 1_000_000;
+                    return NodeVerdict {
+                        name: prev.name,
+                        kind: prev.kind,
+                        passed: true,
+                        cached: true,
+                        duration_ms: elapsed,
+                        hash: prev.hash,
+                        files_matched: files.len(),
+                        exit_code: 0,
+                        output: "",
+                        violations: [],
+                    };
+                }
+            }
+            .None => {}
+        }
+    }
+
+    let work_dir = if check.cwd.is_empty() {
+        opts.root.clone()
+    } else {
+        std.path.join(opts.root, check.cwd)
+    };
+    let (code, output) = run_shell_cmd(check.cmd, work_dir);
+    let passed = code == 0;
+    let elapsed = (std.perf.now_ns() - t0) / 1_000_000;
+    let verdict = NodeVerdict {
+        name: check.name.clone(),
+        kind: "check",
+        passed: passed,
+        cached: false,
+        duration_ms: elapsed,
+        hash: hash.clone(),
+        files_matched: files.len(),
+        exit_code: code,
+        output: if passed { "" } else { output },
+        violations: [],
+    };
+    if passed && !check.always_run {
+        match try write_cached_verdict(cache_root, verdict) { .Ok(()) => {}, .Err(err) => { let _ = err.kind; } }
+    }
+    verdict
+}
+
+/// Executes all selected checks and native rules in parallel DAG waves and writes a receipt.
+pub fn run_all(
+    cfg: Config,
+    opts: RunOptions,
+) -> Receipt needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks } fails { DagError, std.sys.IoError } {
+    let start_ns = std.perf.now_ns();
+    let cache_root = std.path.join(opts.root, cfg.cache_dir);
+
+    let all_files = walk_repo_files(opts.root, cfg.ignore.view_of())?;
+    let all_nodes = build_nodes(cfg);
+
+    let node_files = Map.new<str, Vec<str>>();
+    for n in all_nodes {
+        let matched = if n.is_rule {
+            let r = cfg.rules[n.index];
+            select_files(all_files.view_of(), r.inputs.view_of(), r.exclude.view_of())
+        } else {
+            let c = cfg.checks[n.index];
+            select_files(all_files.view_of(), c.inputs.view_of(), [])
+        };
+        node_files.insert(n.name.clone(), move matched);
+    }
+
+    let selected = filter_with_deps(all_nodes.view_of(), opts.only.view_of())?;
+    if opts.changed {
+        let changed = git_changed_files(opts.root, opts.base_ref);
+        selected = filter_changed_nodes(cfg, selected.view_of(), node_files, changed.view_of())?;
+    }
+
+    let waves = schedule_waves(selected.view_of())?;
+    let unique_files = collect_unique_files(selected.view_of(), node_files);
+    let file_hashes = hash_files_parallel(opts.root, unique_files.view_of());
+
+    let hash_by_name = Map.new<str, str>();
+    let results: Vec<NodeVerdict> = [];
+
+    for wave in waves {
+        let prepared: Vec<(DagNode, Vec<str>, str)> = [];
+        for node in wave {
+            let dep_hashes = resolve_dep_hashes(node, hash_by_name);
+            let empty_files: Vec<str> = [];
+            let files = match node_files.get_view(node.name) {
+                .Some(v) => v.to_owned(),
+                .None => move empty_files,
+            };
+            let h = compute_node_hash(cfg, node, files.view_of(), file_hashes, dep_hashes.view_of());
+            hash_by_name.insert(node.name.clone(), h.clone());
+            prepared.push((node.clone(), move files, move h));
+        }
+
+        let wave_results = std.tasks.par_map(prepared.view_of(), |item| {
+            let (node, files, h) = item;
+            execute_node(cfg, opts, cache_root, node, files.view_of(), h)
+        });
+
+        for r in move wave_results {
+            results.push(move r);
+        }
+    }
+
+    let passed_nodes: u64 = 0;
+    let failed_nodes: u64 = 0;
+    let cached_nodes: u64 = 0;
+    for r in results {
+        if r.passed {
+            passed_nodes = passed_nodes + 1;
+        } else {
+            failed_nodes = failed_nodes + 1;
+        }
+        if r.cached {
+            cached_nodes = cached_nodes + 1;
+        }
+    }
+
+    let total_ms = (std.perf.now_ns() - start_ns) / 1_000_000;
+    let receipt = Receipt {
+        version: VERSION,
+        config_path: opts.config_path.clone(),
+        passed: failed_nodes == 0,
+        total_ms: total_ms,
+        total_nodes: results.len(),
+        passed_nodes: passed_nodes,
+        failed_nodes: failed_nodes,
+        cached_nodes: cached_nodes,
+        results: move results,
+    };
+
+    write_last_receipt(cache_root, receipt)?;
+    receipt
+}
+
+/// Explains the resolved DAG waves, matched file counts, hashes, and cache status without running anything.
+pub fn explain_plan(
+    cfg: Config,
+    opts: RunOptions,
+) -> str needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks } fails { DagError, std.sys.IoError } {
+    let cache_root = std.path.join(opts.root, cfg.cache_dir);
+    let all_files = walk_repo_files(opts.root, cfg.ignore.view_of())?;
+    let all_nodes = build_nodes(cfg);
+
+    let node_files = Map.new<str, Vec<str>>();
+    for n in all_nodes {
+        let matched = if n.is_rule {
+            let r = cfg.rules[n.index];
+            select_files(all_files.view_of(), r.inputs.view_of(), r.exclude.view_of())
+        } else {
+            let c = cfg.checks[n.index];
+            select_files(all_files.view_of(), c.inputs.view_of(), [])
+        };
+        node_files.insert(n.name.clone(), move matched);
+    }
+
+    let selected = filter_with_deps(all_nodes.view_of(), opts.only.view_of())?;
+    if opts.changed {
+        let changed = git_changed_files(opts.root, opts.base_ref);
+        selected = filter_changed_nodes(cfg, selected.view_of(), node_files, changed.view_of())?;
+    }
+
+    let waves = schedule_waves(selected.view_of())?;
+    let unique_files = collect_unique_files(selected.view_of(), node_files);
+    let file_hashes = hash_files_parallel(opts.root, unique_files.view_of());
+
+    let hash_by_name = Map.new<str, str>();
+    let out = std.bytes.Bytes.with_capacity(512);
+    out.push_str("bloody-checks explain (${opts.config_path}): ");
+    out.push_u64(all_files.len());
+    out.push_str(" repo files, ");
+    out.push_u64(selected.len());
+    out.push_str(" selected targets, ");
+    out.push_u64(waves.len());
+    out.push_str(" waves\n");
+
+    let w_idx: u64 = 0;
+    while w_idx < waves.len() {
+        out.push_str("Wave ");
+        out.push_u64(w_idx + 1);
+        out.push_str(":\n");
+        for node in waves[w_idx] {
+            let dep_hashes = resolve_dep_hashes(node, hash_by_name);
+            let empty_files: Vec<str> = [];
+            let files = match node_files.get_view(node.name) {
+                .Some(v) => v.to_owned(),
+                .None => move empty_files,
+            };
+            let h = compute_node_hash(cfg, node, files.view_of(), file_hashes, dep_hashes.view_of());
+            hash_by_name.insert(node.name.clone(), h.clone());
+
+            let always = if node.is_rule {
+                cfg.rules[node.index].always_run
+            } else {
+                cfg.checks[node.index].always_run
+            };
+            let status = if opts.no_cache || always {
+                "RUN (uncached)"
+            } else {
+                match read_cached_verdict(cache_root, h) {
+                    .Some(prev) => if prev.passed { "CACHE HIT" } else { "CACHE MISS" },
+                    .None => "CACHE MISS",
+                }
+            };
+            let kind_str = if node.is_rule {
+                "rule:${cfg.rules[node.index].kind}"
+            } else {
+                "check"
+            };
+            let short_h: view str = h[0..12];
+            out.push_str("  - ${node.name} [${kind_str}] ");
+            out.push_u64(files.len());
+            out.push_str(" files | #${short_h} | ${status}\n");
+        }
+        w_idx = w_idx + 1;
+    }
+
+    match try out.to_str() { .Ok(s) => move s, .Err(_) => "explain-utf8-error\n" }
+}

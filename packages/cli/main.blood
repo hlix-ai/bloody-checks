@@ -1,0 +1,218 @@
+namespace bloody_checks.cli;
+
+fn help_text() -> str {
+    let out = std.bytes.Bytes.with_capacity(1024);
+    out.push_str("bloody-checks ${bloody_checks.VERSION} - Fast, content-hashed incremental verifier written in Blood\n\n");
+    out.push_str("USAGE:\n");
+    out.push_str("  bloody-checks [run] [OPTIONS]\n");
+    out.push_str("  bloody-checks explain [OPTIONS]\n");
+    out.push_str("  bloody-checks init [--config <path>]\n");
+    out.push_str("  bloody-checks clean [--config <path>]\n\n");
+    out.push_str("OPTIONS:\n");
+    out.push_str("  --config <path>   Path to config file (default: bloody-checks.toml)\n");
+    out.push_str("  --root <dir>      Repository root directory (default: .)\n");
+    out.push_str("  --no-cache        Ignore cached verdicts and re-run all selected targets\n");
+    out.push_str("  --json            Emit structured JSON receipt to stdout\n");
+    out.push_str("  --only <name>     Run only the named check/rule and its dependencies (repeatable)\n");
+    out.push_str("  --changed         Filter to checks/rules whose inputs changed in git\n");
+    out.push_str("  --base <ref>      Git base ref for --changed (default: HEAD)\n");
+    out.push_str("  -h, --help        Show this help message\n");
+    out.push_str("  -V, --version     Show version\n");
+    match try out.to_str() { .Ok(s) => move s, .Err(_) => "bloody-checks\n" }
+}
+
+fn starter_config() -> str {
+    let out = std.bytes.Bytes.with_capacity(512);
+    out.push_str("# bloody-checks.toml - project-agnostic incremental verifier config\n");
+    out.push_str("cache_dir = \".bloody-checks-cache\"\n\n");
+    out.push_str("[[rule]]\n");
+    out.push_str("name = \"no-do-not-commit\"\n");
+    out.push_str("kind = \"forbid_pattern\"\n");
+    out.push_str("inputs = [\"src/**/*.ts\", \"src/**/*.rs\", \"src/**/*.go\", \"src/**/*.py\"]\n");
+    out.push_str("patterns = [\"DO_NOT_COMMIT\"]\n");
+    out.push_str("message = \"Remove DO_NOT_COMMIT markers before committing\"\n\n");
+    out.push_str("[[check]]\n");
+    out.push_str("name = \"unit-tests\"\n");
+    out.push_str("cmd = \"echo ok\"\n");
+    out.push_str("inputs = [\"src/**/*\", \"package.json\"]\n");
+    out.push_str("depends_on = [\"no-do-not-commit\"]\n");
+    match try out.to_str() { .Ok(s) => move s, .Err(_) => "bloody-checks\n" }
+}
+
+fn write_out_str(s: str) needs { std.sys.Stdio } {
+    let bytes = std.bytes.of_str(s);
+    match try std.sys.Stdio.write_out(bytes.view_of()) { .Ok(()) => {}, .Err(_) => { std.sys.Stdio.eprintln("bloody-checks: stdout write error"); } }
+}
+
+pub fn main() {
+    provide { std.sys.Host } {
+        provide { std.tasks.PoolTasks } {
+            let args = std.os.args();
+            let subcmd = "run";
+            let config_path = "bloody-checks.toml";
+            let root = ".";
+            let no_cache = false;
+            let json_out = false;
+            let changed = false;
+            let base_ref = "HEAD";
+            let only: Vec<str> = [];
+
+            let i: u64 = 0;
+            if args.len() > 0 {
+                let first = args[0];
+                if first == "run" || first == "init" || first == "explain" || first == "clean" {
+                    subcmd = first.clone();
+                    i = 1;
+                }
+            }
+
+            while i < args.len() {
+                let a = args[i];
+                if a == "-h" || a == "--help" {
+                    write_out_str(help_text());
+                    return ();
+                } else if a == "-V" || a == "--version" {
+                    write_out_str("bloody-checks ${bloody_checks.VERSION}\n");
+                    return ();
+                } else if a == "--no-cache" {
+                    no_cache = true;
+                    i = i + 1;
+                } else if a == "--json" {
+                    json_out = true;
+                    i = i + 1;
+                } else if a == "--changed" {
+                    changed = true;
+                    i = i + 1;
+                } else if a == "--config" && i + 1 < args.len() {
+                    config_path = args[i + 1].clone();
+                    i = i + 2;
+                } else if a == "--root" && i + 1 < args.len() {
+                    root = args[i + 1].clone();
+                    i = i + 2;
+                } else if a == "--only" && i + 1 < args.len() {
+                    only.push(args[i + 1].clone());
+                    i = i + 2;
+                } else if a == "--base" && i + 1 < args.len() {
+                    base_ref = args[i + 1].clone();
+                    i = i + 2;
+                } else {
+                    std.sys.Stdio.eprintln("bloody-checks: unknown argument '${a}' (run --help)");
+                    std.sys.Process.exit(2);
+                    return ();
+                }
+            }
+
+            if subcmd == "init" {
+                let target = std.path.join(root, config_path);
+                let exists = match try std.sys.Fs.exists(target) { .Ok(v) => v, .Err(_) => false };
+                if exists {
+                    std.sys.Stdio.eprintln("bloody-checks: ${target} already exists");
+                    std.sys.Process.exit(2);
+                    return ();
+                }
+                try {
+                    std.sys.write_text(target, starter_config())?;
+                    write_out_str("Created ${target}\n");
+                } catch {
+                    _ => {
+                        std.sys.Stdio.eprintln("bloody-checks: failed to write ${target}");
+                        std.sys.Process.exit(2);
+                    }
+                }
+                return ();
+            }
+
+            let cfg_full = if config_path.starts_with("/") {
+                config_path.clone()
+            } else {
+                std.path.join(root, config_path)
+            };
+            let cfg_text = try {
+                std.sys.Fs.read_text(cfg_full)?
+            } catch {
+                _ => {
+                    std.sys.Stdio.eprintln("bloody-checks: cannot read config '${cfg_full}'");
+                    std.sys.Process.exit(2);
+                    return ();
+                }
+            };
+
+            let cfg = try {
+                bloody_checks.parse_config(cfg_text)?
+            } catch {
+                bloody_checks.ConfigError { line, message } => {
+                    let line_s = std.text.show(line);
+                    std.sys.Stdio.eprintln("bloody-checks: config error (line ${line_s}): ${message}");
+                    std.sys.Process.exit(2);
+                    return ();
+                }
+            };
+
+            if subcmd == "clean" {
+                let cache_root = std.path.join(root, cfg.cache_dir);
+                try {
+                    bloody_checks.clean_cache(cache_root)?;
+                    write_out_str("Cleaned ${cache_root}\n");
+                } catch {
+                    _ => {
+                        std.sys.Stdio.eprintln("bloody-checks: failed to clean ${cache_root}");
+                        std.sys.Process.exit(2);
+                    }
+                }
+                return ();
+            }
+
+            let opts = bloody_checks.RunOptions {
+                root: move root,
+                config_path: move config_path,
+                no_cache: no_cache,
+                only: move only,
+                changed: changed,
+                base_ref: move base_ref,
+            };
+
+            if subcmd == "explain" {
+                try {
+                    let plan = bloody_checks.explain_plan(cfg, opts)?;
+                    write_out_str(plan);
+                } catch {
+                    bloody_checks.DagError { message } => {
+                        std.sys.Stdio.eprintln("bloody-checks: DAG error: ${message}");
+                        std.sys.Process.exit(2);
+                    }
+                    std.sys.IoError { .. } => {
+                        std.sys.Stdio.eprintln("bloody-checks: filesystem I/O error");
+                        std.sys.Process.exit(2);
+                    }
+                }
+                return ();
+            }
+
+            let receipt = try {
+                bloody_checks.run_all(cfg, opts)?
+            } catch {
+                bloody_checks.DagError { message } => {
+                    std.sys.Stdio.eprintln("bloody-checks: DAG error: ${message}");
+                    std.sys.Process.exit(2);
+                    return ();
+                }
+                std.sys.IoError { .. } => {
+                    std.sys.Stdio.eprintln("bloody-checks: filesystem I/O error");
+                    std.sys.Process.exit(2);
+                    return ();
+                }
+            };
+
+            if json_out {
+                let json_s = bloody_checks.format_receipt_json(receipt);
+                write_out_str("${json_s}\n");
+            } else {
+                write_out_str(bloody_checks.format_receipt_human(receipt));
+            }
+
+            if !receipt.passed {
+                std.sys.Process.exit(1);
+            }
+        }
+    }
+}

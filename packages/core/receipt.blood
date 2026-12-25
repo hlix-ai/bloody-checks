@@ -1,0 +1,122 @@
+namespace bloody_checks;
+
+// Structured JSON receipt and human-readable formatter for bloody-checks verdicts.
+
+@derive(std.Eq, std.Show, std.Json)
+pub struct Violation {
+    pub rule: str,
+    pub file: str,
+    pub line: u64,
+    pub pattern: str,
+    pub message: str,
+    pub snippet: str,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+pub struct NodeVerdict {
+    pub name: str,
+    pub kind: str,
+    pub passed: bool,
+    pub cached: bool,
+    pub duration_ms: u64,
+    pub hash: str,
+    pub files_matched: u64,
+    pub exit_code: i64,
+    pub output: str,
+    pub violations: Vec<Violation>,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+pub struct Receipt {
+    pub version: str,
+    pub config_path: str,
+    pub passed: bool,
+    pub total_ms: u64,
+    pub total_nodes: u64,
+    pub passed_nodes: u64,
+    pub failed_nodes: u64,
+    pub cached_nodes: u64,
+    pub results: Vec<NodeVerdict>,
+}
+
+/// Encodes a Receipt as pretty-printed JSON.
+pub fn format_receipt_json(receipt: Receipt) -> str {
+    let raw = std.json.encode(receipt);
+    match try std.json.format_pretty(raw) { .Ok(s) => move s, .Err(_) => raw }
+}
+
+fn short_hash(h: str) -> str {
+    if h.len() >= 12 {
+        let s: view str = h[0..12];
+        return s.to_owned();
+    }
+    h.clone()
+}
+
+/// Formats a concise human-readable terminal summary of a Receipt.
+pub fn format_receipt_human(receipt: Receipt) -> str {
+    let out = std.bytes.Bytes.with_capacity(1024);
+    out.push_str("bloody-checks ${receipt.version} (${receipt.config_path})\n");
+
+    for r in receipt.results {
+        if r.passed {
+            if r.cached {
+                out.push_str("  [CACHED] ");
+            } else {
+                out.push_str("  [PASS]   ");
+            }
+        } else {
+            out.push_str("  [FAIL]   ");
+        }
+        let sh = short_hash(r.hash);
+        out.push_str("${r.name} (${r.kind}, ");
+        out.push_u64(r.files_matched);
+        out.push_str(" files, ");
+        out.push_u64(r.duration_ms);
+        out.push_str(" ms, #${sh})\n");
+
+        if !r.passed {
+            for v in r.violations {
+                out.push_str("    ${v.file}:");
+                out.push_u64(v.line);
+                out.push_str(" [${v.rule}] ");
+                if !v.message.is_empty() {
+                    out.push_str(v.message);
+                } else {
+                    out.push_str("matched pattern '${v.pattern}'");
+                }
+                if !v.snippet.is_empty() {
+                    out.push_str(" -> ${v.snippet}");
+                }
+                out.push_str("\n");
+            }
+            if r.violations.is_empty() && !r.output.is_empty() {
+                let lines = r.output.lines();
+                let limit = std.num.min(lines.len(), 20);
+                let i: u64 = 0;
+                while i < limit {
+                    out.push_str("    ${lines[i]}\n");
+                    i = i + 1;
+                }
+            }
+        }
+    }
+
+    out.push_str("Summary: ");
+    if receipt.passed {
+        out.push_str("PASSED");
+    } else {
+        out.push_str("FAILED");
+    }
+    out.push_str(" | ");
+    out.push_u64(receipt.passed_nodes);
+    out.push_str("/");
+    out.push_u64(receipt.total_nodes);
+    out.push_str(" passed (");
+    out.push_u64(receipt.cached_nodes);
+    out.push_str(" cached) in ");
+    out.push_u64(receipt.total_ms);
+    out.push_str(" ms\n");
+
+    match try out.to_str() { .Ok(s) => move s, .Err(_) => "receipt-utf8-error\n" }
+}

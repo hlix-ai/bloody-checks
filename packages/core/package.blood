@@ -1,0 +1,8 @@
+/// Project-agnostic incremental verifier library: TOML config, glob walker, SHA-256 content hashing,
+/// DAG topological scheduler, native static policy rules, verdict cache, and JSON receipts.
+Package {
+    name: "bloody_checks"
+    version: "0.1.0"
+    caps: []
+    test_caps: [.Env, .Fs, .Process, .Scheduler]
+}
