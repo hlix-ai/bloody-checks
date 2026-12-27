@@ -9,20 +9,20 @@
 <p><strong>A standalone, content-hashed incremental verifier in Blood — parallel DAG waves, portable verdict cache, and native policy rules.</strong></p>
 
 <p>
-  [![docs](https://img.shields.io/badge/docs-checks.hlix.ai-E40017?style=flat-square)](https://checks.hlix.ai)
-  [![Blood](https://img.shields.io/badge/Blood-0.0.23+-FF7A00?style=flat-square)](https://github.com/anomalyco/blood)
-  [![binary](https://img.shields.io/badge/binary-817%20KB-FFCC00?style=flat-square)](https://checks.hlix.ai/#benchmarks)
-  [![license](https://img.shields.io/badge/license-MIT-0B0B0C?style=flat-square)](LICENSE)
+  <a href="https://checks.hlix.ai"><img src="https://img.shields.io/badge/docs-checks.hlix.ai-E40017?style=flat-square" alt="docs" /></a>
+  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.23+-FF7A00?style=flat-square" alt="Blood" /></a>
+  <a href="https://checks.hlix.ai/#benchmarks"><img src="https://img.shields.io/badge/binary-817%20KB-FFCC00?style=flat-square" alt="binary" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0B0B0C?style=flat-square" alt="license" /></a>
 </p>
 
 <p>
-  [Quick Start](#quick-start) ·
-  [Benchmarks & Proof](#benchmarks--proof) ·
-  [CI](#saving-ci-minutes-with-github-actions) ·
-  [Docs](https://checks.hlix.ai/#docs) ·
-  [Blood Stack](#part-of-the-hlix-open-source-blood-stack)
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="#benchmarks--proof">Benchmarks &amp; Proof</a> ·
+  <a href="#saving-ci-minutes-with-github-actions">CI</a> ·
+  <a href="https://checks.hlix.ai/#docs">Docs</a> ·
+  <a href="#part-of-the-hlix-open-source-blood-stack">Blood Stack</a>
   <br/>
-  ⭐ [Support us with a star on GitHub](https://github.com/hlix-ai/bloody-checks)
+  ⭐ <a href="https://github.com/hlix-ai/bloody-checks">Support us with a star on GitHub</a>
 </p>
 
 </div>
