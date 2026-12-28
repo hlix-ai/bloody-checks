@@ -10,7 +10,7 @@
 
 <p>
   <a href="https://checks.hlix.ai"><img src="https://img.shields.io/badge/docs-checks.hlix.ai-E40017?style=flat-square" alt="docs" /></a>
-  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.25+-FF7A00?style=flat-square" alt="Blood" /></a>
+  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/Blood-0.0.26+-FF7A00?style=flat-square" alt="Blood" /></a>
   <a href="https://checks.hlix.ai/#benchmarks"><img src="https://img.shields.io/badge/binary-817%20KB-FFCC00?style=flat-square" alt="binary" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0B0B0C?style=flat-square" alt="license" /></a>
 </p>
@@ -45,7 +45,7 @@ Compiles to a single **~817 KB native binary** with zero Node, Python, or JVM ru
 ## Quick Start
 
 ```bash
-# Build the standalone native binary (Blood 0.0.25)
+# Build the standalone native binary (Blood 0.0.26)
 blood build bloody_checks.cli.main --release -o ./bin/bloody-checks
 
 # Generate a starter bloody-checks.toml in any repo
